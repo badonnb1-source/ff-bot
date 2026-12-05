@@ -90,7 +90,7 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 def main():
     if not TOKEN:
-        print("ERROR: BOT_TOKEN পাওয়া যায় নাই! Render Environment এ বসাও")
+        print("ERROR:)9299248164:AAHDEMIhwJBTDu5PPiobXoIgKB_w1DiWKS8
         return
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
