@@ -1,107 +1,103 @@
 import os
-import asyncio
+from threading import Thread
+from http.server import HTTPServer, BaseHTTPRequestHandler
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
 
-TOKEN = "9299248164:AAHDEMIhwJBTDu5PPiobXoIgKB_w1DiWKS8"
-ADMIN_ID = 123456789
-UPI_ID = "yourupi@okhdfc"
+# ===== Render এর জন্য - এইটা না থাকলে In Progress এ আটকায় =====
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is running!")
+    def log_message(self, format, *args):
+        pass
 
-PLANS = {
-    "plan_299": {"name": "Basic Plan", "price": 299},
-    "plan_599": {"name": "Pro Plan", "price": 599},
-    "plan_999": {"name": "Premium Plan", "price": 999},
-}
+def keep_alive():
+    port = int(os.environ.get("PORT", 10000))
+    server = HTTPServer(("0.0.0.0", port), Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
 
-user_data = {}
-user_balance = {}
+keep_alive()
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user = update.effective_user
+# ===== Config - Render Environment থেকে আসবে =====
+TOKEN = os.environ.get("BOT_TOKEN")
+ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
+
+# ===== মেনু =====
+def main_menu():
     keyboard = [
         [InlineKeyboardButton("💎 Plans", callback_data="plans")],
         [InlineKeyboardButton("💰 My Balance", callback_data="balance")],
         [InlineKeyboardButton("👥 Refer & Earn", callback_data="refer")],
         [InlineKeyboardButton("🛟 Support", callback_data="support")],
     ]
-    reply_markup = InlineKeyboardMarkup(keyboard)
+    return InlineKeyboardMarkup(keyboard)
+
+def plans_menu():
+    keyboard = [
+        [InlineKeyboardButton("Basic - 299 Tk", callback_data="buy_basic")],
+        [InlineKeyboardButton("Pro - 599 Tk", callback_data="buy_pro")],
+        [InlineKeyboardButton("Premium - 999 Tk", callback_data="buy_premium")],
+        [InlineKeyboardButton("🔙 Back", callback_data="back")],
+    ]
+    return InlineKeyboardMarkup(keyboard)
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        f"👋 Welcome {user.first_name}!\n\nChoose an option below:",
-        reply_markup=reply_markup
+        "👋 Welcome!\n\nনিচ থেকে একটা অপশন বেছে নাও:",
+        reply_markup=main_menu()
     )
 
-async def button(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     data = query.data
-    user_id = query.from_user.id
 
     if data == "plans":
-        keyboard = []
-        for key, plan in PLANS.items():
-            keyboard.append([InlineKeyboardButton(f"{plan['name']} - Rs.{plan['price']}", callback_data=key)])
-        keyboard.append([InlineKeyboardButton("⬅️ Back", callback_data="back")])
-        await query.edit_message_text("💎 Select a Plan:", reply_markup=InlineKeyboardMarkup(keyboard))
+        await query.edit_message_text("💎 প্ল্যান বেছে নাও:", reply_markup=plans_menu())
 
     elif data == "back":
-        keyboard = [
-            [InlineKeyboardButton("💎 Plans", callback_data="plans")],
-            [InlineKeyboardButton("💰 My Balance", callback_data="balance")],
-            [InlineKeyboardButton("👥 Refer & Earn", callback_data="refer")],
-            [InlineKeyboardButton("🛟 Support", callback_data="support")],
-        ]
-        await query.edit_message_text("👋 Welcome back!\n\nChoose an option below:", reply_markup=InlineKeyboardMarkup(keyboard))
+        await query.edit_message_text("👋 Welcome!\n\nনিচ থেকে একটা অপশন বেছে নাও:", reply_markup=main_menu())
 
     elif data == "balance":
-        bal = user_balance.get(user_id, 0)
-        await query.edit_message_text(f"💰 Your Balance: Rs.{bal}\n\nRefer friends to earn more!", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="back")]]))
+        await query.edit_message_text("💰 তোমার ব্যালেন্স: 0 Tk", reply_markup=main_menu())
 
     elif data == "refer":
-        await query.edit_message_text(f"👥 Refer & Earn!\n\nShare your link:\nhttps://t.me/YourBot?start={user_id}\n\nYou earn on every referral.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="back")]]))
+        bot_username = (await context.bot.get_me()).username
+        await query.edit_message_text(
+            f"👥 তোমার রেফার লিংক:\nhttps://t.me/{bot_username}?start={query.from_user.id}",
+            reply_markup=main_menu()
+        )
 
     elif data == "support":
-        await query.edit_message_text("🛟 Support:\nContact Admin for help.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="back")]]))
+        await query.edit_message_text("🛟 Support এর জন্য মেসেজ করো: @তোমার_ইউজারনেম", reply_markup=main_menu())
 
-    elif data in PLANS:
-        plan = PLANS[data]
-        user_data[user_id] = data
-        text = f"💎 {plan['name']}\nPrice: Rs.{plan['price']}\n\nPay to UPI: {UPI_ID}\n\nAfter payment, send screenshot here."
-        keyboard = [[InlineKeyboardButton("✅ I Have Paid - Verify Payment", callback_data="verify")],
-                    [InlineKeyboardButton("⬅️ Back", callback_data="plans")]]
-        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    elif data.startswith("buy_"):
+        plan = data.replace("buy_", "").upper()
+        context.user_data["plan"] = plan
+        await query.edit_message_text(
+            f"✅ তুমি {plan} প্ল্যান বেছে নিছো।\n\nএখন পেমেন্ট করে স্ক্রিনশট পাঠাও।\n\nবিকাশ / নগদ নম্বর: 01XXXXXXXXX"
+        )
 
-    elif data == "verify":
-        await query.edit_message_text("📸 Please send your payment screenshot now.")
-        context.user_data["waiting_screenshot"] = True
+async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.message.from_user
+    plan = context.user_data.get("plan", "Unknown")
+    caption = f"🧾 নতুন পেমেন্ট!\n\n👤 User: @{user.username}\n🆔 ID: {user.id}\n📦 Plan: {plan}"
+    if ADMIN_ID != 0:
+        await context.bot.send_photo(chat_id=ADMIN_ID, photo=update.message.photo[-1].file_id, caption=caption)
+    await update.message.reply_text("✅ স্ক্রিনশট পাঠানো হইছে! এডমিন চেক করে Approve করবে।")
 
-    elif data == "leaderboard":
-        await query.edit_message_text("🏆 Leaderboard coming soon!", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="back")]]))
-
-async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-    if update.message.photo:
-        if context.user_data.get("waiting_screenshot"):
-            context.user_data["waiting_screenshot"] = False
-            await update.message.reply_text("✅ Screenshot received! Admin will verify soon. Please wait.")
-            try:
-                await context.bot.send_photo(chat_id=ADMIN_ID, photo=update.message.photo[-1].file_id, caption=f"New Payment from {user_id}\nUser: @{update.effective_user.username}\nPlan: {user_data.get(user_id)}")
-            except:
-                pass
-        else:
-            await update.message.reply_text("Please first select a Plan and click Verify Payment.")
-    else:
-        await update.message.reply_text("Please send payment screenshot.")
-
-app = Application.builder().token(TOKEN).build()
-app.add_handler(CommandHandler("start", start))
-app.add_handler(CallbackQueryHandler(button))
-app.add_handler(MessageHandler(filters.TEXT | filters.PHOTO, handle_message))
-
-async def main():
-    await app.initialize()
-    await app.start()
-    await app.updater.start_polling()
-    await asyncio.Event().wait()
+def main():
+    if not TOKEN:
+        print("ERROR: BOT_TOKEN পাওয়া যায় নাই! Render Environment এ বসাও")
+        return
+    app = Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CallbackQueryHandler(button_handler))
+    app.add_handler(MessageHandler(filters.PHOTO, photo_handler))
+    print("Bot Started...")
+    app.run_polling()
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()
