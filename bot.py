@@ -28,7 +28,13 @@ async def button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif query.data == "leaderboard":
         await query.edit_message_text("🏆 Leaderboard:\n1. এখনো কেউ নাই")
 
-app = Application.builder().token(TOKEN).build()
-app.add_handler(CommandHandler("start", start))
-app.add_handler(CallbackQueryHandler(button))
-app.run_polling()
+import asyncio
+
+async def main():
+    await app.initialize()
+    await app.start()
+    await app.updater.start_polling()
+    await asyncio.Event().wait()
+
+if __name__ == "__main__":
+    asyncio.run(main())
